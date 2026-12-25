@@ -1,0 +1,45 @@
+{% extends 'base/layout.html' %}
+{% load static %}
+{% block title %}年度报告管理{% endblock %}
+{% block head %}{{ block.super }}<link rel="stylesheet" href="{% static 'netbox_annual_report/manage.css' %}">{% endblock %}
+{% block content %}
+<section id="annual-admin" hx-boost="false">
+<header class="d-flex flex-wrap gap-3 align-items-center mb-4">
+<h1 class="mb-0">年度报告管理</h1>
+<form method="get" class="d-flex gap-2"><select name="year" class="form-select" aria-label="报告年度">{% for row in editions %}<option value="{{ row.year }}" {% if row.pk == e.pk %}selected{% endif %}>{{ row.year }}</option>{% endfor %}</select><button class="btn btn-outline-secondary">切换</button></form>
+<a href="{% url 'plugins:netbox_annual_report:report' e.year %}" class="btn btn-primary ms-auto">{% if phase == '预览中' %}预览本人报告{% else %}查看本人报告{% endif %}</a></header>
+<div class="row g-3 mb-4">
+<div class="col-md-3 col-6"><div class="card card-body"><div class="text-secondary">发布状态</div><strong>{{ phase }}</strong></div></div>
+<div class="col-md-3 col-6"><div class="card card-body"><div class="text-secondary">当前版本生成份数</div><strong>{{ e.active.done|default:0 }}</strong></div></div>
+<div class="col-md-3 col-6"><div class="card card-body"><div class="text-secondary">已邀请 / 已打开</div><strong>{{ invited }} / {{ opened }}</strong></div></div>
+<div class="col-md-3 col-6"><div class="card card-body"><div class="text-secondary">已读完</div><strong>{{ completed }}</strong></div></div>
+<nav class="nav nav-tabs mb-3">
+{% for key,label in tabs %}<button type="button" class="nav-link {% if forloop.first %}active{% endif %}" data-bs-toggle="tab" data-bs-target="#annual-{{ key }}">{{ label }}</button>{% endfor %}
+</nav>
+<div class="tab-content">
+<section class="tab-pane active" id="annual-release">
+<article class="card card-body mb-3"><h2>{{ e.year }} · {{ e.theme }}</h2>
+<div class="row g-3 my-1"><div class="col-md-4">北京时间发布<br><b>{{ e.year|add:1 }}-01-01 00:00</b></div><div class="col-md-4">每日更新<br><b>01-02 至 01-07 · 02:00</b></div><div class="col-md-4">永久定稿截止<br><b>{{ e.year|add:1 }}-01-08 00:00</b></div></div>
+{% if e.problem %}<div class="text-danger mt-3">{{ e.problem }}</div>{% endif %}
+{% if can_edit %}<form method="post" data-confirm="生成最新快照" class="mt-3">{% csrf_token %}<input type="hidden" name="year" value="{{ e.year }}"><input type="hidden" name="action" value="generate"><button class="btn btn-primary">生成最新快照</button></form>{% endif %}
+{% if can_seal %}<form method="post" data-confirm="永久定稿" data-danger class="mt-3">{% csrf_token %}<input type="hidden" name="year" value="{{ e.year }}"><input type="hidden" name="action" value="seal"><input type="hidden" name="batch" value="{{ e.active_id }}"><label for="reason">采用批次 {{ e.active_id }}（{{ active_time }} 北京时间），该时刻至截止时间的补录可能遗漏。此操作不可撤销。</label><input id="reason" required maxlength="120" class="form-control my-2" name="reason" placeholder="定稿原因"><button class="btn btn-danger">使用最近成功快照定稿</button></form>{% endif %}
+</article></section>
+<section class="tab-pane" id="annual-checks"><div class="card table-responsive"><table class="table table-hover"><thead><tr><th>来源</th><th>模型</th><th>版本</th><th>结构检查</th><th>最近批次</th></tr></thead><tbody>{% for item in checks %}<tr><td>{{ item.title }}</td><td>{{ item.label }}</td><td>{{ item.version|default:"—" }}</td><td>{{ item.status }}</td><td>{{ item.coverage|default:"—" }}</td></tr>{% endfor %}</tbody></table></div></section>
+<section class="tab-pane" id="annual-jobs">
+<div class="d-flex gap-2 mb-3 align-items-center"><span>调度 · {{ queue }}</span><a class="btn btn-outline-secondary ms-auto" href="?year={{ e.year }}#annual-jobs">刷新</a>
+{% if can_edit %}<form method="post" data-confirm="重试生成">{% csrf_token %}<input type="hidden" name="year" value="{{ e.year }}"><input type="hidden" name="action" value="generate"><button class="btn btn-primary">重试生成</button></form>{% endif %}</div>
+<div class="card table-responsive"><table class="table"><thead><tr><th>批次</th><th>北京时间</th><th>任务</th><th>状态</th><th>进度</th><th>耗时</th><th>说明</th></tr></thead><tbody>
+{% for j in jobs %}<tr><td>{{ j.pk }}</td><td>{{ j.local }}</td><td>{{ j.label }}</td><td>{{ j.status_text }}</td><td>{{ j.done }} / {{ j.total }}</td><td>{{ j.elapsed }}</td><td>{{ j.note }}{% if j.operator %} · {{ j.operator.username }}{% endif %}</td></tr>{% empty %}<tr><td colspan="7">尚无批次</td></tr>{% endfor %}
+</tbody></table></div></section>
+<section class="tab-pane" id="annual-config">
+<div class="row g-3"><div class="col-lg-7"><form class="card card-body" method="post" data-confirm="保存配置">{% csrf_token %}<fieldset {% if not can_edit %}disabled{% endif %}>
+<input type="hidden" name="action" value="save"><input type="hidden" name="year" value="{{ e.year }}"><input type="hidden" name="revision" value="{{ e.revision }}">
+<label class="form-label" for="ar-theme">年度主题</label><input id="ar-theme" class="form-control mb-3" name="theme" required maxlength="40" value="{{ e.theme }}">
+<label class="form-label" for="ar-search">排除账号</label><input class="form-control" type="search" id="ar-search" placeholder="搜索用户名">
+<div class="ar-users my-2">{% for person in users %}<label class="form-check py-1"><input class="form-check-input" type="checkbox" name="excluded" value="{{ person.pk }}" {% if person.pk in selected %}checked{% endif %}> {{ person.username }}</label>{% endfor %}</div>
+<button class="btn btn-primary">保存配置</button></fieldset></form></div>
+<div class="col-lg-5"><form method="post" data-confirm="创建年度" class="card card-body">{% csrf_token %}<input type="hidden" name="action" value="create"><label class="form-label" for="ar-year">新报告年度</label><input class="form-control mb-3" id="ar-year" type="number" min="{{ nextyear }}" max="2099" required name="year" value="{{ nextyear }}"><button class="btn btn-outline-primary">创建年度</button></form></div></div></section>
+</div></section>
+<div id="ar-confirm" class="modal fade" tabindex="-1" aria-labelledby="ar-heading"><div class="modal-dialog modal-dialog-centered"><div class="modal-content"><div class="modal-header"><h2 id="ar-heading" class="modal-title"></h2></div><div class="modal-body"></div><div class="modal-footer"><button class="btn btn-secondary" data-bs-dismiss="modal">取消</button><button class="btn btn-primary" id="ar-yes"></button></div></div></div></div>
+<script src="{% static 'netbox_annual_report/manage.js' %}" defer></script>
+{% endblock %}

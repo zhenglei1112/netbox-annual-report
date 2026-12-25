@@ -1,0 +1,17 @@
+{% extends 'base/base.html' %}
+{% load static %}
+{% block title %}{{ payload.year }} · {{ payload.theme }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'netbox_annual_report/report.css' %}">{% endblock %}
+{% block layout %}
+<main id="ar" lang="zh-CN">
+<canvas id="scene" aria-hidden="true"></canvas>
+<header class="ar-top"><div class="ar-brand"><svg viewBox="0 0 44 44" aria-hidden="true"><g stroke="currentColor" fill="none" stroke-width="2"><path d="M2 25Q12 6 22 22T42 19M2 32Q12 13 22 29T42 26M2 18Q12 -1 22 15T42 12"/></g></svg>NetBox <span id="ar-year"></span></div>
+<nav><button id="summary">数据总览</button><a href="{{ payload.back }}" id="close-ar" aria-label="退出年度报告">×</a></nav></header>
+<section id="sheet" tabindex="-1" aria-live="polite"></section>
+<footer id="foot"><span id="position"></span><div id="dots"></div><div class="ar-controls"><button id="prev" aria-label="上一章">←</button><button id="next" aria-label="下一章">→</button></div></footer>
+</main>
+<template id="ar-error">{% include 'inc/toast.html' with status="warning" title="年度报告" message="阅读进度暂未同步，请检查连接后重试。" %}</template>
+{{ payload|json_script:"annual-data" }}
+<script defer src="{% static 'netbox_annual_report/scene.js' %}"></script>
+<script defer src="{% static 'netbox_annual_report/report.js' %}"></script>
+{% endblock %}

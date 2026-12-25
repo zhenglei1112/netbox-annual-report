@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "netbox-annual-report"
+dynamic = ["version"]
+description = "Personal annual retrospective for NetBox"
+requires-python = ">=3.12"
+
+[tool.setuptools.dynamic]
+version = {attr = "netbox_annual_report.version.VERSION"}
+
+[tool.setuptools.packages.find]
+include = ["netbox_annual_report*"]
+
+[tool.setuptools.package-data]
+netbox_annual_report = ["templates/netbox_annual_report/*", "static/netbox_annual_report/*"]
+
+[tool.ruff]
+line-length = 105
