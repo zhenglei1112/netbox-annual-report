@@ -137,7 +137,11 @@ def scan(year, asof, users):
                 t = t.astimezone(BJ)
                 dates.add(t.date().isoformat())
                 p.touch(pk, t)
-                p.misc["requests"].add((str(r), t.strftime("%Y-%m-%d %H:%M")))
+                rid = str(r)
+                stamp = t.strftime("%Y-%m-%d %H:%M")
+                req_map = p.misc.setdefault("req_map", {})
+                if rid not in req_map or stamp < req_map[rid]:
+                    req_map[rid] = stamp
             check["coverage"] = (
                 f"{min(dates)} — {max(dates)} · {len(dates)} 个有记录日期" if dates else "无可核实记录"
             )
@@ -165,8 +169,10 @@ def scan(year, asof, users):
                 .iterator(chunk_size=512)
             ):
                 roles = defaultdict(list)
-                roles[obj.duty_officer_id].append("值守人员")
-                roles[obj.line_manager_id].append("线路主管")
+                if obj.duty_officer_id:
+                    roles[obj.duty_officer_id].append("值守人员")
+                if obj.line_manager_id:
+                    roles[obj.line_manager_id].append("线路主管")
                 for u in obj.operations_manager.all():
                     roles[u.pk].append("运维主管")
                 fault(whole, obj, [], asof)
@@ -224,7 +230,10 @@ def scan(year, asof, users):
                     p.counts["办理节点"] += 1
                     p.counts["关联流程" if dt == "decided_at" else "关联工单"] = len(p.misc["parents"])
         elif kind == "rms":
-            rows = qs.filter(execution_status__in=["completed", "confirmed"])
+            rows = qs.filter(
+                execution_status__in=["completed", "confirmed"],
+                feedback_data__config_date__startswith=f"{year}-",
+            )
             for pk, uid, feedback in rows.values_list("pk", "assignee_id", "feedback_data").iterator():
                 try:
                     d = date.fromisoformat(str(feedback.get("config_date", ""))[:10])
@@ -266,12 +275,19 @@ def scan(year, asof, users):
             data.update(ids=[], days=[])
             platform[label] = data
     for uid, parts in people.items():
+        cleaned = {}
         for key, p in parts.items():
             if p.kind == "fault":
                 finish_fault(p)
             if p.kind == "cut":
                 finish_cutover(p)
-            parts[key] = p.dump()
+            dumped = p.dump()
             if p.kind == "log":
-                parts[key]["requests"] = sorted(p.misc["requests"])
+                dumped["requests"] = sorted(p.misc.get("req_map", {}).items())
+                if not dumped["requests"] and not dumped["ids"]:
+                    continue
+            elif not dumped["metrics"]:
+                continue
+            cleaned[key] = dumped
+        people[uid] = cleaned
     return people, {"platform": platform, "checks": checks}

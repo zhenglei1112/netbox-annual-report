@@ -28,8 +28,11 @@ def manager(u):
     perm = "netbox_annual_report.manage_edition"
     if not u.has_perm(perm):
         return False
-    limits = getattr(u, "_object_perm_cache", {}).get(perm)
-    return limits is not None and (not limits or any(not x for x in limits))
+    cache = getattr(u, "_object_perm_cache", None)
+    if cache is None or perm not in cache:
+        return True
+    limits = cache.get(perm)
+    return not limits or any(not x for x in limits)
 
 
 def accessible(u, e, now):
@@ -147,7 +150,7 @@ def state(request, year):
     ):
         raise Http404
     row.chapter = chapter
-    row.completed = chapter == "end"
+    row.completed = row.completed or chapter == "end"
     row.save(update_fields=["chapter", "completed"])
     return JsonResponse({"ok": True})
 
@@ -159,7 +162,8 @@ def update_config(request):
     if not 2026 <= year <= 2099:
         raise ValueError
     if action == "create":
-        if year <= Edition.objects.order_by("-year").first().year:
+        latest = Edition.objects.order_by("-year").first()
+        if latest and year <= latest.year:
             raise ValueError
         e, new = Edition.objects.get_or_create(year=year)
         if not new:
@@ -222,7 +226,7 @@ def manage(request):
             messages.error(request, "操作失败，请检查后台队列及数据库状态。")
         year = request.POST.get("year", "")
         if not year.isdecimal() or len(year) != 4 or not Edition.objects.filter(year=int(year)).exists():
-            year = ""
+            return redirect(reverse(NS + "manage"))
         return redirect(reverse(NS + "manage") + "?year=" + year)
     editions = Edition.objects.order_by("-year")
     selected = request.GET.get("year", "")
@@ -240,7 +244,7 @@ def manage(request):
             for last in e.active.summary.get("checks", []):
                 if item["label"] == last["label"]:
                     item["coverage"] = last.get("coverage", "")
-    jobs = list(e.batches.defer("summary")[:15])
+    jobs = list(e.batches.select_related("operator").defer("summary")[:15])
     for job in jobs:
         job.local = job.created.astimezone(BJ).strftime("%m-%d %H:%M")
         job.label = {

@@ -12,9 +12,11 @@
  if(s['夜间变更日'])add('night','城市入夜','星光下的记录','在 22:00 至次日 06:00 之间，\n你的账号在这些日期留下了变更记录。',s['夜间变更日'],'天')
  if(fault['关联故障'])add('fault','网络守护','与你相关的故障','按值守、线路主管和运维主管去重统计。\n'+['值守人员','线路主管','运维主管'].filter(k=>fault[k]).map(k=>k+' '+fault[k]+' 起').join('  ·  '),fault['关联故障'],'起')
  if(cut['关联任务'])add('cut','光路割接','每一次切换之前','你登记了 '+(cut['登记任务']||0)+' 项任务，担任主管的割接有 '+(cut['主管关联实施']||0)+' 项开始实施。'+(cut['未超时']?'\n其中 '+cut['未超时']+' 项记录为未超时。':''),cut['关联任务'],'项')
- const work=d.parts.filter(p=>!['cut','fault'].includes(p.kind)).map(p=>{const [k,v]=Object.entries(p.metrics)[0];return p.title+'  ·  '+k+' '+v})
+ const firstMetric=p=>Object.entries(p.metrics||{})[0]
+ const work=d.parts.filter(p=>!['cut','fault'].includes(p.kind)).map(p=>{const pair=firstMetric(p);return pair?p.title+'  ·  '+pair[0]+' '+pair[1]:''}).filter(Boolean)
  if(work.length||s['变更请求'])add('work','工作印记','日常，也值得记录',work.slice(0,3).join('\n')||(s['涉及对象']+' 个对象，留下了你维护的痕迹。'),weekly['周报周数']||s['变更请求']||undefined,weekly['周报周数']?'周有周报':'次变更请求')
- if(d.platform.length)add('world','平台年度成果','微光汇聚成网',d.platform.slice(0,3).map(p=>{const [k,v]=Object.entries(p.metrics)[0];return p.title===k?k+'  '+v:p.title+'  ·  '+k+' '+v}).join('\n'))
+ const worldLines=d.platform.slice(0,3).map(p=>{const pair=firstMetric(p);if(!pair)return '';const [k,v]=pair;return p.title===k?k+'  '+v:p.title+'  ·  '+k+' '+v}).filter(Boolean)
+ if(worldLines.length)add('world','平台年度成果','微光汇聚成网',worldLines.join('\n'))
  add('badge','你的年度称号',d.badge,({'连接筑造师':'每一笔细致的维护，都让连接更清晰。','网络守护者':'每一条故障记录，都见证着网络的变化。','时光记录官':'你把寻常的日子，写成了有迹可循的故事。','星夜守望者':'星空下的记录，也是这一年独特的印记。','光路领航员':'光路的每一次切换，都有细致的准备。','协作先锋':'从一个节点到下一个节点，协作让工作继续向前。','初见微光':'很高兴，在这一年与你相遇。'})[d.badge]||'每个人的足迹不同，感谢你与我们同行。')
  add('end','新程  /  '+(d.year+1),'下一程，继续同行',d.name+'，谢谢你。\n愿新的一年，每一次出发都有回响。')
  let index=0, overview=false,queue=Promise.resolve(),locked=0
@@ -27,7 +29,13 @@
    queue=queue.then(async()=>{
     const r=await fetch(d.state,{method:'POST',headers:{'X-CSRFToken':window.CSRF_TOKEN},body:new URLSearchParams({chapter:key}),keepalive:true})
     if(!r.ok||r.redirected)throw Error()
-   }).catch(()=>{const n=$('ar-error').content.firstElementChild.cloneNode(true);$('django-messages').append(n);window.Toast.getOrCreateInstance(n).show()})
+   }).catch(()=>{
+    const container=$('django-messages'),tpl=$('ar-error'),ToastCtor=window.Toast||window.bootstrap?.Toast
+    if(!container||!tpl?.content?.firstElementChild)return
+    const n=tpl.content.firstElementChild.cloneNode(true)
+    container.append(n)
+    ToastCtor?.getOrCreateInstance(n)?.show()
+   })
  }
  function go(i,store=true){
    index=Math.max(0,Math.min(i,slides.length-1))
@@ -49,7 +57,7 @@
    }else if(a.key==='end'){
      button(actions,'查看数据总览',dashboard,'primary');button(actions,'重新播放',()=>go(1))
    }
-   if(index&&store){resume=index;d.completed=a.key==='end';save(a.key)}
+   if(index&&store){resume=index;d.completed=d.completed||a.key==='end';save(a.key)}
    $('position').textContent=String(index+1).padStart(2,'0')+' / '+String(slides.length).padStart(2,'0')
    $('prev').disabled=!index;$('next').disabled=index===slides.length-1
    Array.from($('dots').children).forEach((el,j)=>el.classList.toggle('on',j===index))

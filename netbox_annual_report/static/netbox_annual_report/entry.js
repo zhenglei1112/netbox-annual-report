@@ -22,7 +22,8 @@
     }
   }
   const active=links.find(item=>item.invite)
-  if(!active||!window.Modal||!menus.length||document.querySelector('.modal.show'))return
+  const ModalCtor=window.Modal||window.bootstrap?.Modal
+  if(!active||!ModalCtor||!menus.length||document.querySelector('.modal.show'))return
   if(document.hidden)await new Promise(resolve=>document.addEventListener('visibilitychange',resolve,{once:true}))
   if(document.querySelector('.modal.show')||document.activeElement?.matches('input,textarea,[contenteditable=true]'))return
   try{
@@ -44,7 +45,7 @@
     <button class="btn btn-link text-white-50 d-block mx-auto mt-3 text-decoration-none" data-bs-dismiss="modal">稍后再看</button></div></div></div>`
   modal.querySelector('a').href=active.url
   document.body.append(modal)
-  const m=new window.Modal(modal)
+  const m=new ModalCtor(modal)
   const stable=CSS.supports('scrollbar-gutter: stable') && root.scrollHeight>innerHeight && root.clientWidth<innerWidth
   const fixed=stable?Array.from(document.querySelectorAll('.sticky-top,.fixed-top,.fixed-bottom,.is-fixed'),el=>[el,el.style.paddingRight,el.style.marginRight]):[]
   const old=root.style.scrollbarGutter, padding=document.body.style.paddingRight

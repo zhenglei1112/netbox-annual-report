@@ -13,6 +13,7 @@
 <div class="col-md-3 col-6"><div class="card card-body"><div class="text-secondary">当前版本生成份数</div><strong>{{ e.active.done|default:0 }}</strong></div></div>
 <div class="col-md-3 col-6"><div class="card card-body"><div class="text-secondary">已邀请 / 已打开</div><strong>{{ invited }} / {{ opened }}</strong></div></div>
 <div class="col-md-3 col-6"><div class="card card-body"><div class="text-secondary">已读完</div><strong>{{ completed }}</strong></div></div>
+</div>
 <nav class="nav nav-tabs mb-3">
 {% for key,label in tabs %}<button type="button" class="nav-link {% if forloop.first %}active{% endif %}" data-bs-toggle="tab" data-bs-target="#annual-{{ key }}">{{ label }}</button>{% endfor %}
 </nav>
@@ -40,6 +41,6 @@
 <button class="btn btn-primary">保存配置</button></fieldset></form></div>
 <div class="col-lg-5"><form method="post" data-confirm="创建年度" class="card card-body">{% csrf_token %}<input type="hidden" name="action" value="create"><label class="form-label" for="ar-year">新报告年度</label><input class="form-control mb-3" id="ar-year" type="number" min="{{ nextyear }}" max="2099" required name="year" value="{{ nextyear }}"><button class="btn btn-outline-primary">创建年度</button></form></div></div></section>
 </div></section>
-<div id="ar-confirm" class="modal fade" tabindex="-1" aria-labelledby="ar-heading"><div class="modal-dialog modal-dialog-centered"><div class="modal-content"><div class="modal-header"><h2 id="ar-heading" class="modal-title"></h2></div><div class="modal-body"></div><div class="modal-footer"><button class="btn btn-secondary" data-bs-dismiss="modal">取消</button><button class="btn btn-primary" id="ar-yes"></button></div></div></div></div>
+<div id="ar-confirm" class="modal fade" tabindex="-1" aria-labelledby="ar-heading" aria-hidden="true"><div class="modal-dialog modal-dialog-centered"><div class="modal-content"><div class="modal-header"><h2 id="ar-heading" class="modal-title fs-5"></h2><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button></div><div class="modal-body"></div><div class="modal-footer"><button type="button" class="btn btn-secondary" data-bs-dismiss="modal">取消</button><button type="button" class="btn btn-primary" id="ar-yes"></button></div></div></div></div>
 <script src="{% static 'netbox_annual_report/manage.js' %}" defer></script>
 {% endblock %}

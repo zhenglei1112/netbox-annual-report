@@ -18,7 +18,7 @@ from netbox_annual_report.metrics import (
 from netbox_annual_report.timing import start, release, slot, cutoff, eligible
 from netbox_annual_report.models import Edition, Reading, Batch, Snapshot
 from netbox_annual_report.publish import generate, manual_seal
-from netbox_annual_report.presentation import present
+from netbox_annual_report.presentation import allowed, present
 
 R = release(2026)
 BASE = "/plugins/annual-report/"
@@ -50,12 +50,9 @@ class Metrics(unittest.TestCase):
             )
             for _ in range(2):
                 fault(p, x, ["值守人员", "运维主管"], cutoff(2026))
-        fault(
-            p,
-            Obj(pk=12, fault_category="fiber_jitter", fault_occurrence_time=R - timedelta(days=3)),
-            ["线路主管"],
-            R,
-        )
+        jitter = Obj(pk=12, fault_category="fiber_jitter", fault_occurrence_time=R - timedelta(days=3))
+        for _ in range(2):
+            fault(p, jitter, ["线路主管"], R)
         self.assertEqual(p.dump()["bounds"], ["2026-12-29", "2026-12-31"])
         self.assertFalse(p.days)
         finish_fault(p)
@@ -132,6 +129,9 @@ class Flow(TestCase):
             other.force_login(self.u)
             self.assertContains(other.get(URL), '"chapter": "intro"')
             self.client.post(state, {"chapter": "end"})
+            self.assertTrue(Reading.objects.get().completed)
+            # Replaying from chapter 1 must keep completed=True.
+            self.client.post(state, {"chapter": "intro"})
             self.assertTrue(Reading.objects.get().completed)
             self.e.excluded.add(self.u)
             self.assertEqual(self.client.get(URL).status_code, 404)
@@ -211,6 +211,63 @@ class Flow(TestCase):
             self.assertTrue(self.e.problem)
             self.assertTrue(manual_seal(self.e.pk, self.e.active_id, self.u, "确认缺口"))
             self.assertFalse(manual_seal(self.e.pk, self.e.active_id, self.u, "重复"))
+
+    def test_permission_and_deleted_object(self):
+        from django.contrib.auth.models import Permission
+
+        User = get_user_model()
+        perm = Permission.objects.get(codename="view_user")
+        self.u.user_permissions.add(perm)
+        # Unconstrained standard Django permission should be allowed.
+        self.assertTrue(allowed(self.u, "auth.User", [self.u.pk]))
+        # Constrained permission with a deleted historical object should still allow
+        # if all remaining existing objects are permitted.
+        self.u._object_perm_cache = {"auth.view_user": [{"is_active": True}]}
+        with patch.object(
+            User.objects,
+            "restrict",
+            create=True,
+            side_effect=lambda user, action: User.objects.filter(pk=self.u.pk),
+        ):
+            self.assertTrue(allowed(self.u, "auth.User", [self.u.pk, 999999]))
+            other = User.objects.create_user("hidden_user", date_joined=start(2025))
+            self.assertFalse(allowed(self.u, "auth.User", [self.u.pk, other.pk]))
+
+    def test_manage_config_and_create(self):
+        self.u.is_superuser = True
+        self.u.save()
+        with patch("django.utils.timezone.now", return_value=start(2026)):
+            resp = self.client.post(
+                BASE + "manage/",
+                {"action": "save", "year": "2026", "revision": "0", "theme": "新光同行"},
+            )
+            self.assertEqual(resp.status_code, 302)
+            self.e.refresh_from_db()
+            self.assertEqual(self.e.theme, "新光同行")
+            self.assertEqual(self.e.revision, 1)
+            # Stale revision must be rejected.
+            self.client.post(
+                BASE + "manage/",
+                {"action": "save", "year": "2026", "revision": "0", "theme": "过期主题"},
+            )
+            self.e.refresh_from_db()
+            self.assertEqual(self.e.theme, "新光同行")
+            # Create next year edition.
+            self.client.post(BASE + "manage/", {"action": "create", "year": "2027"})
+            self.assertTrue(Edition.objects.filter(year=2027).exists())
+
+    def test_final_cutoff_generate(self):
+        end = cutoff(2026)
+        with (
+            patch("django.utils.timezone.now", return_value=end - timedelta(seconds=10)),
+            patch("netbox_annual_report.publish.arm", return_value=True),
+            patch("netbox_annual_report.publish.db_clock", return_value=end + timedelta(milliseconds=5)),
+        ):
+            generate(self.e.pk)
+        self.e.refresh_from_db()
+        self.assertTrue(self.e.sealed)
+        self.assertEqual(self.e.active.slot, "final")
+        self.assertEqual(self.e.active.state, "ready")
 
 
 if __name__ == "__main__":

@@ -12,22 +12,24 @@ from .sources import scan
 from .timing import cutoff, release, slot
 
 
-def marker():
-    with connection.cursor() as c:
-        c.execute("SELECT pg_current_snapshot()::text,clock_timestamp()")
-        return c.fetchone()
+def db_clock():
+    if connection.vendor == "postgresql":
+        with connection.cursor() as c:
+            c.execute("SELECT clock_timestamp()")
+            return c.fetchone()[0]
+    return timezone.now()
 
 
 def arm(end):
-    # Compare MVCC horizons on either side. No table locks or updates to source apps.
+    # Wait until the cutoff boundary without taking table locks on source apps.
     while True:
-        before, now = marker()
+        now = db_clock()
         delay = (end - now).total_seconds()
         if delay <= 0:
-            return None
+            return True
         if delay < 0.025:
             sleep(delay + 0.001)
-            return before
+            return True
         sleep(max(0.002, delay - 0.015))
 
 
@@ -121,14 +123,15 @@ def generate(pk, force=False, operator=None):
             return
         b = Batch.objects.create(edition=e, slot=key, operator_id=operator)
     try:
-        before = arm(end) if key == "final" else None
+        if key == "final":
+            arm(end)
         with transaction.atomic():
             if connection.vendor == "postgresql":
                 with connection.cursor() as c:
                     c.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
             if key == "final":
-                after, db_now = marker()
-                if not before or before != after or db_now < end:
+                db_now = db_clock()
+                if db_now < end:
                     raise ValueError("cutoff")
                 b.created = end
             else:

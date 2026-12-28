@@ -6,6 +6,16 @@ from .metrics import badge, day, streak
 from .timing import BJ
 
 
+def _unconstrained(user, perm):
+    if not user.has_perm(perm):
+        return False
+    cache = getattr(user, "_object_perm_cache", None)
+    if cache is None or perm not in cache:
+        return True
+    constraints = cache.get(perm)
+    return not constraints or any(not item for item in constraints)
+
+
 def allowed(user, label, ids):
     try:
         model = apps.get_model(label)
@@ -14,17 +24,20 @@ def allowed(user, label, ids):
     if user.is_superuser:
         return True
     perm = f"{model._meta.app_label}.view_{model._meta.model_name}"
-    if not user.has_perm(perm):
-        return False
-    constraints = getattr(user, "_object_perm_cache", {}).get(perm)
-    if constraints is not None and (not constraints or any(not item for item in constraints)):
+    if _unconstrained(user, perm):
         return True
     # Whole-platform aggregates require unconstrained permission. Fail closed on unknown scopes.
-    if not ids or not hasattr(model.objects, "restrict"):
+    if not ids or not hasattr(model.objects, "restrict") or not user.has_perm(perm):
         return False
-    return model.objects.restrict(user, "view").filter(pk__in=ids).values(
-        "pk"
-    ).distinct().count() == len(ids)
+    existing = 0
+    permitted = 0
+    for i in range(0, len(ids), 2000):
+        chunk = ids[i : i + 2000]
+        existing += model.objects.filter(pk__in=chunk).values("pk").distinct().count()
+        permitted += (
+            model.objects.restrict(user, "view").filter(pk__in=chunk).values("pk").distinct().count()
+        )
+    return permitted == existing
 
 
 def clean(p):

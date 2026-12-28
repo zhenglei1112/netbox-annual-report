@@ -1,7 +1,7 @@
 {% extends 'base/base.html' %}
 {% load static %}
 {% block title %}{{ payload.year }} · {{ payload.theme }}{% endblock %}
-{% block head %}<link rel="stylesheet" href="{% static 'netbox_annual_report/report.css' %}">{% endblock %}
+{% block head %}{{ block.super }}<link rel="stylesheet" href="{% static 'netbox_annual_report/report.css' %}">{% endblock %}
 {% block layout %}
 <main id="ar" lang="zh-CN">
 <canvas id="scene" aria-hidden="true"></canvas>
@@ -10,6 +10,7 @@
 <section id="sheet" tabindex="-1" aria-live="polite"></section>
 <footer id="foot"><span id="position"></span><div id="dots"></div><div class="ar-controls"><button id="prev" aria-label="上一章">←</button><button id="next" aria-label="下一章">→</button></div></footer>
 </main>
+<div class="toast-container position-fixed bottom-0 end-0 p-3" id="django-messages"></div>
 <template id="ar-error">{% include 'inc/toast.html' with status="warning" title="年度报告" message="阅读进度暂未同步，请检查连接后重试。" %}</template>
 {{ payload|json_script:"annual-data" }}
 <script defer src="{% static 'netbox_annual_report/scene.js' %}"></script>

@@ -69,17 +69,15 @@ class Part:
 def fault(part, obj, roles, asof):
     c = part.counts
     category = obj.fault_category
-    if category in QUALITY or category in FAULTS:
-        part.observe(obj.fault_occurrence_time)
-    if category in QUALITY:
-        c[QUALITY[category]] += 1
-        part.touch(obj.pk)
-        return
-    if category not in FAULTS:
+    if category not in QUALITY and category not in FAULTS:
         return
     if obj.pk in part.ids:
         return
+    part.observe(obj.fault_occurrence_time)
     part.touch(obj.pk)
+    if category in QUALITY:
+        c[QUALITY[category]] += 1
+        return
     c["关联故障" if roles else "故障总数"] += 1
     for role in set(roles):
         c[role] += 1
