@@ -13,7 +13,7 @@ from django.views.decorators.http import require_GET, require_POST
 from .jobs import Rebuild
 from .models import Edition, Reading
 from .presentation import present
-from .publish import manual_seal
+from .publish import has_active_final, manual_seal
 from .sources import inspect_sources
 from .timing import BJ, cutoff, eligible, phase, release
 
@@ -162,8 +162,8 @@ def update_config(request):
     if not 2026 <= year <= 2099:
         raise ValueError
     if action == "create":
-        latest = Edition.objects.order_by("-year").first()
-        if latest and year <= latest.year:
+        max_year = max(2026, timezone.now().astimezone(BJ).year + 1)
+        if year > max_year:
             raise ValueError
         e, new = Edition.objects.get_or_create(year=year)
         if not new:
@@ -173,6 +173,8 @@ def update_config(request):
     if e.sealed:
         raise ValueError
     if action == "seal":
+        if post.get("confirmed") != "1":
+            raise ValueError
         if not manual_seal(e.pk, int(post["batch"]), request.user, post.get("reason", "")):
             raise ValueError
         return "已按所选批次定稿"
@@ -275,6 +277,11 @@ def manage(request):
         ("jobs", "生成任务"),
         ("config", "年度配置"),
     ]
+    max_year = max(2026, now.astimezone(BJ).year + 1)
+    existing_years = set(editions.values_list("year", flat=True))
+    nextyear = next((y for y in range(2026, max_year + 1) if y not in existing_years), None)
+    can_create = nextyear is not None
+    has_final = has_active_final(e, now)
     return render(
         request,
         "netbox_annual_report/manage.html",
@@ -291,13 +298,16 @@ def manage(request):
             users=get_user_model().objects.order_by("username").only("username"),
             phase=phase(e, now),
             checks=checks,
-            nextyear=editions.first().year + 1,
+            nextyear=nextyear,
+            max_year=max_year,
+            can_create=can_create,
             can_edit=not e.sealed and now < cutoff(e.year),
             can_seal=not e.sealed
             and e.problem
             and now >= cutoff(e.year)
             and e.active_id
-            and e.active.slot != "preview",
+            and e.active.slot != "preview"
+            and not has_final,
             invited=e.reading.filter(invited=True).count(),
             opened=e.reading.filter(opened=True).count(),
             completed=e.reading.filter(completed=True).count(),

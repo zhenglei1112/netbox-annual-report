@@ -10,6 +10,10 @@ class AnnualConfig(PluginConfig):
     base_url = "annual-report"
     min_version = "4.4.2"
     max_version = "4.7.99"
+    default_settings = {
+        "batch_timeout_minutes": 30,
+        "cutoff_drift_seconds": 60,
+    }
 
     def ready(self):
         super().ready()

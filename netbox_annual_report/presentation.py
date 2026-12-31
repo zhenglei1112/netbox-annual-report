@@ -29,15 +29,14 @@ def allowed(user, label, ids):
     # Whole-platform aggregates require unconstrained permission. Fail closed on unknown scopes.
     if not ids or not hasattr(model.objects, "restrict") or not user.has_perm(perm):
         return False
-    existing = 0
+    unique_ids = list(dict.fromkeys(ids))
     permitted = 0
-    for i in range(0, len(ids), 2000):
-        chunk = ids[i : i + 2000]
-        existing += model.objects.filter(pk__in=chunk).values("pk").distinct().count()
+    for i in range(0, len(unique_ids), 2000):
+        chunk = unique_ids[i : i + 2000]
         permitted += (
             model.objects.restrict(user, "view").filter(pk__in=chunk).values("pk").distinct().count()
         )
-    return permitted == existing
+    return permitted == len(unique_ids)
 
 
 def clean(p):

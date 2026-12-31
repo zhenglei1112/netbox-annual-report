@@ -5,7 +5,7 @@
 {% block layout %}
 <main id="ar" lang="zh-CN">
 <canvas id="scene" aria-hidden="true"></canvas>
-<header class="ar-top"><div class="ar-brand"><svg viewBox="0 0 44 44" aria-hidden="true"><g stroke="currentColor" fill="none" stroke-width="2"><path d="M2 25Q12 6 22 22T42 19M2 32Q12 13 22 29T42 26M2 18Q12 -1 22 15T42 12"/></g></svg>NetBox <span id="ar-year"></span></div>
+<header class="ar-top"><div class="ar-brand"><img src="{% static 'logo_netbox_bright_teal.svg' %}" alt="" aria-hidden="true" onerror="this.hidden=true">中交信通 <span id="ar-year"></span></div>
 <nav><button id="summary">数据总览</button><a href="{{ payload.back }}" id="close-ar" aria-label="退出年度报告">×</a></nav></header>
 <section id="sheet" tabindex="-1" aria-live="polite"></section>
 <footer id="foot"><span id="position"></span><div id="dots"></div><div class="ar-controls"><button id="prev" aria-label="上一章">←</button><button id="next" aria-label="下一章">→</button></div></footer>

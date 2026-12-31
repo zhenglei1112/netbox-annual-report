@@ -17,7 +17,7 @@ from netbox_annual_report.metrics import (
 )
 from netbox_annual_report.timing import start, release, slot, cutoff, eligible
 from netbox_annual_report.models import Edition, Reading, Batch, Snapshot
-from netbox_annual_report.publish import generate, manual_seal
+from netbox_annual_report.publish import expire_stale, generate, manual_seal
 from netbox_annual_report.presentation import allowed, present
 
 R = release(2026)
@@ -220,8 +220,7 @@ class Flow(TestCase):
         self.u.user_permissions.add(perm)
         # Unconstrained standard Django permission should be allowed.
         self.assertTrue(allowed(self.u, "auth.User", [self.u.pk]))
-        # Constrained permission with a deleted historical object should still allow
-        # if all remaining existing objects are permitted.
+        # Constrained permission fails closed if any historical object is missing or unpermitted.
         self.u._object_perm_cache = {"auth.view_user": [{"is_active": True}]}
         with patch.object(
             User.objects,
@@ -229,7 +228,9 @@ class Flow(TestCase):
             create=True,
             side_effect=lambda user, action: User.objects.filter(pk=self.u.pk),
         ):
-            self.assertTrue(allowed(self.u, "auth.User", [self.u.pk, 999999]))
+            self.assertTrue(allowed(self.u, "auth.User", [self.u.pk]))
+            self.assertFalse(allowed(self.u, "auth.User", [self.u.pk, 999999]))
+            self.assertFalse(allowed(self.u, "auth.User", [999999]))
             other = User.objects.create_user("hidden_user", date_joined=start(2025))
             self.assertFalse(allowed(self.u, "auth.User", [self.u.pk, other.pk]))
 
@@ -252,9 +253,17 @@ class Flow(TestCase):
             )
             self.e.refresh_from_db()
             self.assertEqual(self.e.theme, "新光同行")
+            # Far-future jump year must be rejected.
+            self.client.post(BASE + "manage/", {"action": "create", "year": "2099"})
+            self.assertFalse(Edition.objects.filter(year=2099).exists())
             # Create next year edition.
             self.client.post(BASE + "manage/", {"action": "create", "year": "2027"})
             self.assertTrue(Edition.objects.filter(year=2027).exists())
+        # Backfilling an earlier missing year is allowed within current+1.
+        Edition.objects.create(year=2029)
+        with patch("django.utils.timezone.now", return_value=start(2028)):
+            self.client.post(BASE + "manage/", {"action": "create", "year": "2028"})
+            self.assertTrue(Edition.objects.filter(year=2028).exists())
 
     def test_final_cutoff_generate(self):
         end = cutoff(2026)
@@ -268,6 +277,150 @@ class Flow(TestCase):
         self.assertTrue(self.e.sealed)
         self.assertEqual(self.e.active.slot, "final")
         self.assertEqual(self.e.active.state, "ready")
+        self.assertIn("captured_at", self.e.active.summary)
+
+    def test_final_cutoff_drift_rejected(self):
+        end = cutoff(2026)
+        with (
+            patch("django.utils.timezone.now", return_value=end - timedelta(seconds=10)),
+            patch("netbox_annual_report.publish.arm", return_value=True),
+            patch("netbox_annual_report.publish.db_clock", return_value=end + timedelta(minutes=5)),
+        ):
+            with self.assertRaises(ValueError):
+                generate(self.e.pk)
+        self.e.refresh_from_db()
+        self.assertFalse(self.e.sealed)
+        self.assertTrue(self.e.problem)
+        self.assertEqual(self.e.batches.first().note, "截止时点延迟超限")
+
+    def test_final_wait_window_not_expired_and_stale_cannot_revive(self):
+        end = cutoff(2026)
+        # Even with 1-minute timeout, a final batch created 80s before cutoff must not expire during arming.
+        waiting = Batch.objects.create(
+            edition=self.e, slot="final", state="running", created=end - timedelta(seconds=80)
+        )
+        with patch("netbox_annual_report.publish.batch_timeout", return_value=timedelta(minutes=1)):
+            self.assertEqual(expire_stale(self.e, end - timedelta(seconds=5)), 0)
+            self.assertEqual(expire_stale(self.e, end + timedelta(seconds=30)), 0)
+            self.assertEqual(expire_stale(self.e, end + timedelta(seconds=65)), 1)
+        waiting.refresh_from_db()
+        self.assertEqual(waiting.state, "failed")
+
+        # In-transaction staleness rolls back snapshots and outer handler records controlled note.
+        # Cross-connection concurrent timeout requires PostgreSQL TransactionTestCase validation.
+        def fail_mid_scan(*args, **kwargs):
+            Batch.objects.filter(edition=self.e, slot="final", state="running").update(
+                state="failed", note="执行超时"
+            )
+            return {self.u.pk: {}}, {"platform": {}, "checks": []}
+
+        with (
+            patch("django.utils.timezone.now", return_value=end - timedelta(seconds=10)),
+            patch("netbox_annual_report.publish.arm", return_value=True),
+            patch("netbox_annual_report.publish.db_clock", return_value=end + timedelta(milliseconds=5)),
+            patch("netbox_annual_report.publish.scan", side_effect=fail_mid_scan),
+        ):
+            with self.assertRaises(ValueError):
+                generate(self.e.pk)
+        self.e.refresh_from_db()
+        self.assertFalse(self.e.sealed)
+        latest = self.e.batches.first()
+        self.assertEqual(latest.state, "failed")
+        self.assertEqual(latest.note, "批次已失效")
+        self.assertFalse(Snapshot.objects.filter(batch=latest).exists())
+
+    def test_final_recovery_idempotent_when_already_sealed_by_peer(self):
+        end = cutoff(2026)
+        from netbox_annual_report.publish import recover as real_recover
+
+        orig_sfu = Edition.objects.select_for_update
+        calls = 0
+
+        def peer_seals_before_recover(*args, **kwargs):
+            nonlocal calls
+            calls += 1
+            if calls == 2:
+                # Simulate a peer worker recovering the captured batch before this worker enters recovery.
+                captured = self.e.batches.filter(slot="final", state="captured").first()
+                if captured:
+                    real_recover(Edition.objects.get(pk=self.e.pk), captured)
+            return orig_sfu(*args, **kwargs)
+
+        with (
+            patch("django.utils.timezone.now", return_value=end - timedelta(seconds=10)),
+            patch("netbox_annual_report.publish.arm", return_value=True),
+            patch("netbox_annual_report.publish.db_clock", return_value=end + timedelta(milliseconds=5)),
+            patch.object(Edition.objects, "select_for_update", side_effect=peer_seals_before_recover),
+        ):
+            generate(self.e.pk)
+        self.e.refresh_from_db()
+        self.assertTrue(self.e.sealed)
+        self.assertEqual(self.e.active.state, "ready")
+
+    def test_exception_note_sanitized(self):
+        with (
+            patch("django.utils.timezone.now", return_value=R),
+            patch("netbox_annual_report.publish.scan", side_effect=RuntimeError("sensitive_sql_value=42")),
+        ):
+            with self.assertRaises(RuntimeError):
+                generate(self.e.pk, True)
+        note = self.e.batches.first().note
+        self.assertEqual(note, "执行异常")
+        self.assertNotIn("sensitive_sql_value", note)
+
+    def test_manual_seal_blocked_while_final_running(self):
+        end = cutoff(2026)
+        with patch("django.utils.timezone.now", return_value=R):
+            generate(self.e.pk)
+        self.e.refresh_from_db()
+        self.e.problem = "测试异常"
+        self.e.save(update_fields=["problem"])
+        running = Batch.objects.create(
+            edition=self.e, slot="final", state="running", created=end + timedelta(minutes=1)
+        )
+        with patch("django.utils.timezone.now", return_value=end + timedelta(minutes=5)):
+            self.assertFalse(manual_seal(self.e.pk, self.e.active_id, self.u, "并发确认"))
+        # Once stale running batch exceeds timeout, it is marked failed and manual seal succeeds.
+        with patch("django.utils.timezone.now", return_value=end + timedelta(minutes=40)):
+            self.assertTrue(manual_seal(self.e.pk, self.e.active_id, self.u, "超时后确认"))
+        running.refresh_from_db()
+        self.assertEqual(running.state, "failed")
+
+    def test_seal_requires_server_confirmed_flag_and_create_disabled_when_full(self):
+        end = cutoff(2026)
+        self.u.is_superuser = True
+        self.u.save()
+        with patch("django.utils.timezone.now", return_value=R):
+            generate(self.e.pk)
+        self.e.refresh_from_db()
+        self.e.problem = "测试异常"
+        self.e.save(update_fields=["problem"])
+        with patch("django.utils.timezone.now", return_value=end + timedelta(hours=1)):
+            # Missing confirmed=1 must be rejected.
+            self.client.post(
+                BASE + "manage/",
+                {"action": "seal", "year": "2026", "batch": str(self.e.active_id), "reason": "未确认"},
+            )
+            self.e.refresh_from_db()
+            self.assertFalse(self.e.sealed)
+            # Explicit confirmed=1 succeeds.
+            self.client.post(
+                BASE + "manage/",
+                {
+                    "action": "seal",
+                    "year": "2026",
+                    "batch": str(self.e.active_id),
+                    "reason": "已确认",
+                    "confirmed": "1",
+                },
+            )
+            self.e.refresh_from_db()
+            self.assertTrue(self.e.sealed)
+        # When all allowed years up to current+1 exist, create fieldset is disabled.
+        Edition.objects.get_or_create(year=2027)
+        with patch("django.utils.timezone.now", return_value=start(2026)):
+            resp = self.client.get(BASE + "manage/")
+            self.assertContains(resp, '<fieldset disabled><input type="hidden" name="action" value="create">')
 
 
 if __name__ == "__main__":

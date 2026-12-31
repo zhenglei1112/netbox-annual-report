@@ -8,7 +8,7 @@ body:has(#ar){margin:0;background:#071626}
 #ar .ar-top,#foot{display:flex;align-items:center;justify-content:space-between;padding:clamp(18px,4vh,48px) var(--edge);gap:18px;font-size:14px}
 #ar .ar-top nav,#ar .ar-brand,#ar .ar-controls,#dots,#ar .actions{display:flex;align-items:center;gap:12px}
 #ar .ar-brand{font-weight:650;letter-spacing:.02em;font-size:21px;gap:10px}
-#ar .ar-brand svg{width:36px;color:var(--mint)}
+#ar .ar-brand img{height:28px;width:auto;max-width:160px;object-fit:contain;flex-shrink:0}
 #ar-year{font-weight:400;font-size:13px;color:var(--muted);border-left:1px solid #ffffff45;margin-left:7px;padding-left:17px}
 #ar #close-ar,#ar .ar-controls button{font-size:22px;width:43px;height:43px;line-height:1;padding:0}
 #sheet{position:relative;overflow:auto;scrollbar-gutter:stable;outline:none!important;display:flex;flex-direction:column;padding:0 var(--edge);scrollbar-width:thin;scrollbar-color:#507581 transparent}
@@ -55,7 +55,7 @@ body:has(#ar){margin:0;background:#071626}
 @media(max-width:760px){
  #ar{--edge:6vw}
  #ar .ar-top,#foot{font-size:12px;gap:7px;padding-block:max(env(safe-area-inset-top),18px) 15px}
- #ar .ar-brand{font-size:16px;gap:5px}#ar .ar-brand svg{width:26px}#ar-year{font-size:11px;padding-left:8px;margin-left:3px}
+ #ar .ar-brand{font-size:16px;gap:5px}#ar .ar-brand img{height:22px;width:auto;max-width:120px}#ar-year{font-size:11px;padding-left:8px;margin-left:3px}
  #ar .ar-top nav,#ar .ar-controls{gap:6px}
  #ar #close-ar,#ar .ar-controls button{width:35px;height:35px;font-size:18px}
  #ar .ar-copy{max-width:100%;padding:3vh 0 12px;margin:0}
@@ -75,5 +75,5 @@ body:has(#ar){margin:0;background:#071626}
 #ar .ar-copy{overflow-wrap:anywhere}
 #ar .ar-brand{white-space:nowrap}
 @media(max-width:480px){#ar .bars span{font-size:10px}#ar .bars{gap:3px}#ar .dash .panel{padding:14px}#ar .bars span span{font-size:9px}#ar .heat{min-width:540px}#ar .tags span{font-size:12px}}
-@media(max-width:375px){#ar-year{font-size:10px;padding-left:4px;margin-left:0}#ar .ar-brand svg{display:none}#ar .ar-top{gap:4px}#ar .ar-top nav{gap:4px}#ar #summary{padding:6px 8px}#ar .bars span span{font-size:8px}}
+@media(max-width:375px){#ar-year{font-size:10px;padding-left:4px;margin-left:0}#ar .ar-brand img{display:none}#ar .ar-top{gap:4px}#ar .ar-top nav{gap:4px}#ar #summary{padding:6px 8px}#ar .bars span span{font-size:8px}}
 @media(prefers-reduced-motion:reduce){#ar *{animation:none!important;transition:none!important}}

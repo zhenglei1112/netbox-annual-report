@@ -1,9 +1,8 @@
 (()=>{
   const q = s => document.querySelector(s)
-  const box = q('#ar-confirm')
-  const ModalCtor = window.Modal || window.bootstrap?.Modal
-  if (!box || box.dataset.bound || !ModalCtor) return
-  box.dataset.bound = 'yes'
+  const root = q('#annual-admin')
+  if (!root || root.dataset.bound) return
+  root.dataset.bound = 'yes'
 
   const search = q('#ar-search')
   if (search) {
@@ -19,9 +18,35 @@
     q('[data-bs-target="#annual-jobs"]')?.click()
   }
 
-  const m = new ModalCtor(box)
+  const box = q('#ar-confirm')
   const yes = q('#ar-yes')
-  for (const f of document.querySelectorAll('form[data-confirm]')) {
+  const ModalCtor = window.Modal || window.bootstrap?.Modal
+  let m = null
+  if (box && yes && ModalCtor) {
+    try {
+      m = new ModalCtor(box)
+    } catch (_) {
+      m = null
+    }
+  }
+
+  const forms = document.querySelectorAll('form[data-confirm]')
+  if (!m) {
+    for (const f of forms) {
+      f.onsubmit = ev => ev.preventDefault()
+      f.querySelectorAll('button, input[type="submit"]').forEach(btn => {
+        btn.disabled = true
+      })
+    }
+    return
+  }
+
+  for (const f of forms) {
+    f.querySelectorAll('button[data-confirm-btn]').forEach(btn => {
+      if (!btn.closest('fieldset[disabled]')) {
+        btn.disabled = false
+      }
+    })
     f.onsubmit = ev => {
       ev.preventDefault()
       const action = f.dataset.confirm
@@ -35,6 +60,8 @@
       yes.textContent = action
       yes.onclick = () => {
         yes.disabled = true
+        const flag = f.querySelector('input[name="confirmed"]')
+        if (flag) flag.value = '1'
         f.submit()
       }
       m.show()

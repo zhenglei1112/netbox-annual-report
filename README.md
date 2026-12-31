@@ -1,4 +1,4 @@
-# NetBox 年度报告 1.0.4
+# NetBox 年度报告 1.0.5
 
 适配目标为 NetBox 4.4.2、Python 3.12 及以上、PostgreSQL 和 NetBox 现有 RQ 队列。首次迁移创建 2026 年度，后续可在管理中心新建其他年度。所有日期均使用 Asia/Shanghai。离线 HTML 使用虚构数据，不能连接生产账户。
 
@@ -8,10 +8,10 @@
 2. 在 Web 与 Worker 的 NetBox 虚拟环境安装随包 wheel，将版本固定在该实例原有依赖管理文件中。下列命令假设已激活目标环境，当前目录含安装文件。
 
 ```sh
-python -m pip install ./netbox_annual_report-1.0.4-py3-none-any.whl
+python -m pip install ./netbox_annual_report-1.0.5-py3-none-any.whl
 ```
 
-3. 在现有 configuration.py 的 PLUGINS 列表追加 `'netbox_annual_report'`，保留其余项目。切换到该实例 manage.py 所在目录，先检查迁移计划。如发现其他应用缺失依赖，先停止更新并核对其已部署版本。
+3. 在现有 configuration.py 的 PLUGINS 列表追加 `'netbox_annual_report'`，保留其余项目。如需调整批次超时或截止偏差上限，可在 `PLUGINS_CONFIG['netbox_annual_report']` 中设置 `batch_timeout_minutes`（默认 30）和 `cutoff_drift_seconds`（默认 60）。切换到该实例 manage.py 所在目录，先检查迁移计划。如发现其他应用缺失依赖，先停止更新并核对其已部署版本。
 
 ```sh
 python manage.py check
